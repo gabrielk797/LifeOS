@@ -240,7 +240,7 @@ private fun PomodoroTimer(subject: String, onComplete: (String, Int) -> Unit) {
             running = false
             if (!onBreak) onComplete(subject, focusMinutes)
             onBreak = !onBreak
-            remaining = (if (onBreak) focusMinutes else breakMinutes) * 60
+            remaining = (if (onBreak) breakMinutes else focusMinutes) * 60
         }
     }
     Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
