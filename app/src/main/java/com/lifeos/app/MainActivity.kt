@@ -42,7 +42,7 @@ private enum class Tab(val label: String) { TODAY("Hoje"), HABITS("Hábitos"), S
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { LifeOsApp(LifeDatabase.get(this)) }
+        setContent { MaterialTheme(colorScheme = darkColorScheme(primary = Accent, secondary = Good, background = Bg, surface = Panel, onBackground = Color.White, onSurface = Color.White)) { LifeOsApp(LifeDatabase.get(this)) } }
     }
 }
 
