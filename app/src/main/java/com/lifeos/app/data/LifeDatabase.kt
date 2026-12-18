@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.Flow
 data class TaskEntity(@PrimaryKey(autoGenerate = true) val id: Long = 0, val title: String, val completed: Boolean = false, val createdAt: Long = System.currentTimeMillis())
 
 @Entity(tableName = "habits")
-data class HabitEntity(@PrimaryKey(autoGenerate = true) val id: Long = 0, val title: String, val completedDate: String = "")
+data class HabitEntity(@PrimaryKey(autoGenerate = true) val id: Long = 0, val title: String, val completedDate: String = "", val frequency: String = "Diário", val weeklyTarget: Int = 7, val reminderTime: String = "")
 
 @Entity(tableName = "subjects")
 data class SubjectEntity(@PrimaryKey(autoGenerate = true) val id: Long = 0, val name: String)
@@ -51,13 +51,20 @@ interface LifeDao {
     @Query("DELETE FROM reminders WHERE id = :id") suspend fun consumeReminder(id: Long)
 }
 
-@Database(entities = [TaskEntity::class, HabitEntity::class, SubjectEntity::class, StudySessionEntity::class, WorkoutEntity::class, ReminderEntity::class], version = 1, exportSchema = false)
+@Database(entities = [TaskEntity::class, HabitEntity::class, SubjectEntity::class, StudySessionEntity::class, WorkoutEntity::class, ReminderEntity::class], version = 2, exportSchema = false)
 abstract class LifeDatabase : RoomDatabase() {
     abstract fun dao(): LifeDao
     companion object {
+        private val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE habits ADD COLUMN frequency TEXT NOT NULL DEFAULT 'Diário'")
+                db.execSQL("ALTER TABLE habits ADD COLUMN weeklyTarget INTEGER NOT NULL DEFAULT 7")
+                db.execSQL("ALTER TABLE habits ADD COLUMN reminderTime TEXT NOT NULL DEFAULT ''")
+            }
+        }
         @Volatile private var instance: LifeDatabase? = null
         fun get(context: Context): LifeDatabase = instance ?: synchronized(this) {
-            instance ?: Room.databaseBuilder(context.applicationContext, LifeDatabase::class.java, "lifeos.db").build().also { instance = it }
+            instance ?: Room.databaseBuilder(context.applicationContext, LifeDatabase::class.java, "lifeos.db").addMigrations(MIGRATION_1_2).build().also { instance = it }
         }
     }
 }
