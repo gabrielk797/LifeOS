@@ -16,6 +16,18 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.School
+import androidx.compose.material.icons.filled.FitnessCenter
+import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,6 +67,7 @@ private fun LifeOsApp(db: LifeDatabase) {
     var tab by remember { mutableStateOf(Tab.TODAY) }
     var addOpen by remember { mutableStateOf(false) }
     var reminderOpen by remember { mutableStateOf(false) }
+    var editingHabit by remember { mutableStateOf<HabitEntity?>(null) }
     val tasks by dao.tasks().collectAsState(initial = emptyList())
     val habits by dao.habits().collectAsState(initial = emptyList())
     val subjects by dao.subjects().collectAsState(initial = emptyList())
@@ -78,7 +91,14 @@ private fun LifeOsApp(db: LifeDatabase) {
                 Tab.values().forEach { item ->
                     NavigationBarItem(
                         selected = tab == item, onClick = { tab = item },
-                        icon = { Text(item.label.take(1), fontWeight = FontWeight.Bold) },
+                        icon = { Icon(imageVector = when (item) {
+                            Tab.TODAY -> Icons.Filled.Home
+                            Tab.HABITS -> Icons.Filled.CheckCircle
+                            Tab.STUDY -> Icons.Filled.School
+                            Tab.WORKOUT -> Icons.Filled.FitnessCenter
+                            Tab.STATS -> Icons.Filled.BarChart
+                            Tab.SETTINGS -> Icons.Filled.Settings
+                        }, contentDescription = item.label) },
                         label = { Text(item.label, fontSize = 9.sp) },
                         colors = NavigationBarItemDefaults.colors(selectedIconColor = Accent, selectedTextColor = Accent, indicatorColor = Accent.copy(alpha = .16f), unselectedIconColor = Muted, unselectedTextColor = Muted)
                     )
@@ -102,8 +122,8 @@ private fun LifeOsApp(db: LifeDatabase) {
             Spacer(Modifier.height(18.dp))
             when (tab) {
                 Tab.TODAY -> TaskList(tasks, { t -> scope.launch { dao.updateTask(t.copy(completed = !t.completed)) } }, { id -> scope.launch { dao.deleteTask(id) } })
-                Tab.HABITS -> HabitList(habits, today, { h -> scope.launch { dao.updateHabit(h.copy(completedDate = if (h.completedDate == today) "" else today)) } }, { id -> scope.launch { dao.deleteHabit(id) } })
-                Tab.STUDY -> StudyList(subjects, sessions, { id -> scope.launch { dao.deleteSubject(id) } })
+                Tab.HABITS -> HabitList(habits, today, { h -> scope.launch { dao.updateHabit(h.copy(completedDate = if (h.completedDate == today) "" else today)) } }, { id -> scope.launch { dao.deleteHabit(id) } }, { editingHabit = it })
+                Tab.STUDY -> StudyList(subjects, sessions, { id -> scope.launch { dao.deleteSubject(id) } }, { subject, minutes -> scope.launch { dao.addStudySession(StudySessionEntity(subject = subject, minutes = minutes)) } })
                 Tab.WORKOUT -> WorkoutList(workouts)
                 Tab.STATS -> Stats(tasks, habits, today, sessions, workouts)
                 Tab.SETTINGS -> ReminderList(reminders, { r ->
@@ -121,7 +141,7 @@ private fun LifeOsApp(db: LifeDatabase) {
         scope.launch {
             when (tab) {
                 Tab.TODAY -> dao.addTask(TaskEntity(title = title))
-                Tab.HABITS -> dao.addHabit(HabitEntity(title = title))
+                Tab.HABITS -> { val parts = extra.split("|"); dao.addHabit(HabitEntity(title = title, frequency = parts.getOrElse(0) { "Diário" }, weeklyTarget = parts.getOrElse(1) { "7" }.toIntOrNull() ?: 7)) }
                 Tab.STUDY -> if (extra == "subject") dao.addSubject(SubjectEntity(name = title))
                     else dao.addStudySession(StudySessionEntity(subject = title, minutes = extra.toIntOrNull()?.coerceAtLeast(1) ?: 25))
                 Tab.WORKOUT -> dao.addWorkout(WorkoutEntity(description = title))
@@ -129,6 +149,11 @@ private fun LifeOsApp(db: LifeDatabase) {
             }
         }
         addOpen = false
+    }
+
+    if (editingHabit != null) HabitSettingsDialog(editingHabit!!, { editingHabit = null }) { updated ->
+        scope.launch { dao.updateHabit(updated) }
+        editingHabit = null
     }
 
     if (reminderOpen) ReminderDialog({ reminderOpen = false }) { title, time ->
@@ -156,22 +181,33 @@ private fun TaskList(data: List<TaskEntity>, toggle: (TaskEntity) -> Unit, delet
 }
 
 @Composable
-private fun HabitList(data: List<HabitEntity>, today: String, toggle: (HabitEntity) -> Unit, delete: (Long) -> Unit) {
+private fun HabitList(data: List<HabitEntity>, today: String, toggle: (HabitEntity) -> Unit, delete: (Long) -> Unit, edit: (HabitEntity) -> Unit) {
     val done = data.count { it.completedDate == today }
     Column {
         Summary("Hábitos de hoje", done.toString() + " de " + data.size, if (data.isEmpty()) 0f else done.toFloat() / data.size)
         Spacer(Modifier.height(14.dp))
-        if (data.isEmpty()) Empty("Crie seu primeiro hábito", "Ex.: ler, estudar, caminhar ou organizar o quarto.")
-        else LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 85.dp)) {
-            items(data, key = { it.id }) { item -> Entry(item.title, if (item.completedDate == today) "Feito hoje" else "Ainda não concluído", item.completedDate == today, { toggle(item) }, { delete(item.id) }) }
+        if (data.isEmpty()) Empty("Crie seu primeiro hábito", "Defina frequência e meta para acompanhar sua consistência.")
+        else LazyColumn(verticalArrangement = Arrangement.spacedBy(9.dp), contentPadding = PaddingValues(bottom = 85.dp)) {
+            items(data, key = { it.id }) { item ->
+                Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(15.dp)).padding(horizontal = 9.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = item.completedDate == today, onCheckedChange = { toggle(item) })
+                    Column(Modifier.weight(1f)) {
+                        Text(item.title, color = Color.White, fontWeight = FontWeight.SemiBold)
+                        Text(item.frequency + " · meta " + item.weeklyTarget + "x/semana" + if (item.reminderTime.isNotBlank()) " · " + item.reminderTime else "", color = Muted, fontSize = 11.sp)
+                    }
+                    IconButton(onClick = { edit(item) }) { Icon(Icons.Filled.Edit, contentDescription = "Configurar hábito", tint = Accent) }
+                    IconButton(onClick = { delete(item.id) }) { Icon(Icons.Filled.Delete, contentDescription = "Excluir hábito", tint = Muted) }
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun StudyList(subjects: List<SubjectEntity>, sessions: List<StudySessionEntity>, delete: (Long) -> Unit) {
+private fun StudyList(subjects: List<SubjectEntity>, sessions: List<StudySessionEntity>, delete: (Long) -> Unit, onSessionComplete: (String, Int) -> Unit) {
     val minutes = sessions.sumOf { it.minutes }
     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 85.dp)) {
+        item { PomodoroTimer(subjects.firstOrNull()?.name ?: "Estudo", onSessionComplete) }
         item { Summary("Tempo de estudo", (minutes / 60).toString() + "h " + (minutes % 60) + "min", 0f) }
         item { Text("Matérias", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp) }
         if (subjects.isEmpty()) item { Text("Adicione uma matéria pelo botão +.", color = Muted) }
@@ -186,6 +222,73 @@ private fun StudyList(subjects: List<SubjectEntity>, sessions: List<StudySession
             SimpleCard(item.subject, item.minutes.toString() + " min · " + SimpleDateFormat("dd/MM/yyyy", Locale("pt", "BR")).format(Date(item.createdAt)))
         }
     }
+}
+
+
+@Composable
+private fun PomodoroTimer(subject: String, onComplete: (String, Int) -> Unit) {
+    var focusMinutes by remember { mutableIntStateOf(25) }
+    var breakMinutes by remember { mutableIntStateOf(5) }
+    var remaining by remember { mutableIntStateOf(25 * 60) }
+    var running by remember { mutableStateOf(false) }
+    var onBreak by remember { mutableStateOf(false) }
+    LaunchedEffect(running, remaining) {
+        if (running && remaining > 0) {
+            kotlinx.coroutines.delay(1000)
+            remaining -= 1
+        } else if (running && remaining == 0) {
+            running = false
+            if (!onBreak) onComplete(subject, focusMinutes)
+            onBreak = !onBreak
+            remaining = (if (onBreak) focusMinutes else breakMinutes) * 60
+        }
+    }
+    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Text("POMODORO", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+            Text(if (onBreak) "Pausa" else "Foco · $subject", color = Muted, fontSize = 13.sp)
+            Text("%02d:%02d".format(remaining / 60, remaining % 60), color = Color.White, fontSize = 42.sp, fontWeight = FontWeight.Bold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedButton(onClick = { running = false; onBreak = false; remaining = focusMinutes * 60 }) { Icon(Icons.Filled.Refresh, contentDescription = "Reiniciar") }
+                Button(onClick = { running = !running }, colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
+                    Icon(if (running) Icons.Filled.Pause else Icons.Filled.PlayArrow, contentDescription = null)
+                    Spacer(Modifier.width(5.dp))
+                    Text(if (running) "Pausar" else "Iniciar")
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { focusMinutes = (focusMinutes - 5).coerceAtLeast(5); if (!running && !onBreak) remaining = focusMinutes * 60 }) { Text("−") }
+                Text("$focusMinutes min foco", color = Muted, fontSize = 12.sp)
+                TextButton(onClick = { focusMinutes = (focusMinutes + 5).coerceAtMost(90); if (!running && !onBreak) remaining = focusMinutes * 60 }) { Text("+") }
+            }
+            Text("Pausa: $breakMinutes min · sessões concluídas são salvas automaticamente.", color = Muted, fontSize = 10.sp)
+        }
+    }
+}
+
+@Composable
+private fun HabitSettingsDialog(habit: HabitEntity, dismiss: () -> Unit, save: (HabitEntity) -> Unit) {
+    var frequency by remember(habit.id) { mutableStateOf(habit.frequency) }
+    var target by remember(habit.id) { mutableStateOf(habit.weeklyTarget.toString()) }
+    var reminder by remember(habit.id) { mutableStateOf(habit.reminderTime) }
+    AlertDialog(
+        onDismissRequest = dismiss, containerColor = Panel,
+        title = { Text("Configurar hábito", color = Color.White) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                Text(habit.title, color = Muted)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("Diário", "Semanal").forEach { option ->
+                        FilterChip(selected = frequency == option, onClick = { frequency = option }, label = { Text(option) })
+                    }
+                }
+                if (frequency == "Semanal") OutlinedTextField(value = target, onValueChange = { target = it.filter(Char::isDigit).take(1) }, label = { Text("Meta por semana (1–7)") })
+                OutlinedTextField(value = reminder, onValueChange = { reminder = it.take(5) }, singleLine = true, label = { Text("Horário de lembrete (HH:MM, opcional)") })
+            }
+        },
+        confirmButton = { TextButton(onClick = { save(habit.copy(frequency = frequency, weeklyTarget = if (frequency == "Diário") 7 else target.toIntOrNull()?.coerceIn(1, 7) ?: 3, reminderTime = reminder)) }) { Text("Salvar", color = Accent) } },
+        dismissButton = { TextButton(onClick = dismiss) { Text("Cancelar", color = Muted) } }
+    )
 }
 
 @Composable
@@ -227,6 +330,8 @@ private fun AddDialog(tab: Tab, dismiss: () -> Unit, save: (String, String) -> U
     var title by remember { mutableStateOf("") }
     var extra by remember { mutableStateOf("25") }
     var subjectMode by remember { mutableStateOf(false) }
+    var frequency by remember { mutableStateOf("Diário") }
+    var weeklyTarget by remember { mutableStateOf("3") }
     AlertDialog(
         onDismissRequest = dismiss, containerColor = Panel,
         title = { Text(when (tab) { Tab.TODAY -> "Nova tarefa"; Tab.HABITS -> "Novo hábito"; Tab.STUDY -> "Registro de estudo"; Tab.WORKOUT -> "Registrar treino"; else -> "Adicionar" }, color = Color.White) },
@@ -240,9 +345,19 @@ private fun AddDialog(tab: Tab, dismiss: () -> Unit, save: (String, String) -> U
                     Text(when (tab) { Tab.TODAY -> "Descrição"; Tab.HABITS -> "Nome do hábito"; Tab.STUDY -> if (subjectMode) "Nome da matéria" else "Matéria / assunto"; Tab.WORKOUT -> "O que você treinou?"; else -> "Nome" })
                 })
                 if (tab == Tab.STUDY && !subjectMode) OutlinedTextField(value = extra, onValueChange = { extra = it.filter(Char::isDigit).take(4) }, singleLine = true, label = { Text("Duração em minutos") })
+                if (tab == Tab.HABITS) {
+                    Text("Frequência", color = Muted, fontSize = 12.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("Diário", "Semanal").forEach { option ->
+                            FilterChip(selected = frequency == option, onClick = { frequency = option }, label = { Text(option) })
+                        }
+                    }
+                    if (frequency == "Semanal") OutlinedTextField(value = weeklyTarget, onValueChange = { weeklyTarget = it.filter(Char::isDigit).take(1) }, singleLine = true, label = { Text("Meta por semana (1–7)") })
+                    else Text("Meta: todos os dias", color = Muted, fontSize = 11.sp)
+                }
             }
         },
-        confirmButton = { TextButton(onClick = { if (title.isNotBlank()) save(title.trim(), if (subjectMode) "subject" else extra) }) { Text("Salvar", color = Accent) } },
+        confirmButton = { TextButton(onClick = { if (title.isNotBlank()) save(title.trim(), if (tab == Tab.HABITS) "$frequency|${if (frequency == "Diário") 7 else weeklyTarget.toIntOrNull()?.coerceIn(1, 7) ?: 3}" else if (subjectMode) "subject" else extra) }) { Text("Salvar", color = Accent) } },
         dismissButton = { TextButton(onClick = dismiss) { Text("Cancelar", color = Muted) } }
     )
 }
