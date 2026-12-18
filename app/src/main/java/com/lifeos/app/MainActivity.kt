@@ -19,14 +19,14 @@ import androidx.compose.material3.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.School
+import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.FitnessCenter
-import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.InsertChart
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PauseCircle
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -94,9 +94,9 @@ private fun LifeOsApp(db: LifeDatabase) {
                         icon = { Icon(imageVector = when (item) {
                             Tab.TODAY -> Icons.Filled.Home
                             Tab.HABITS -> Icons.Filled.CheckCircle
-                            Tab.STUDY -> Icons.Filled.School
+                            Tab.STUDY -> Icons.Filled.MenuBook
                             Tab.WORKOUT -> Icons.Filled.FitnessCenter
-                            Tab.STATS -> Icons.Filled.BarChart
+                            Tab.STATS -> Icons.Filled.InsertChart
                             Tab.SETTINGS -> Icons.Filled.Settings
                         }, contentDescription = item.label) },
                         label = { Text(item.label, fontSize = 9.sp) },
@@ -251,7 +251,7 @@ private fun PomodoroTimer(subject: String, onComplete: (String, Int) -> Unit) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedButton(onClick = { running = false; onBreak = false; remaining = focusMinutes * 60 }) { Icon(Icons.Filled.Refresh, contentDescription = "Reiniciar") }
                 Button(onClick = { running = !running }, colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
-                    Icon(if (running) Icons.Filled.Pause else Icons.Filled.PlayArrow, contentDescription = null)
+                    Icon(if (running) Icons.Filled.PauseCircle else Icons.Filled.PlayArrow, contentDescription = null)
                     Spacer(Modifier.width(5.dp))
                     Text(if (running) "Pausar" else "Iniciar")
                 }
@@ -283,7 +283,7 @@ private fun HabitSettingsDialog(habit: HabitEntity, dismiss: () -> Unit, save: (
                     }
                 }
                 if (frequency == "Semanal") OutlinedTextField(value = target, onValueChange = { target = it.filter(Char::isDigit).take(1) }, label = { Text("Meta por semana (1–7)") })
-                OutlinedTextField(value = reminder, onValueChange = { reminder = it.take(5) }, singleLine = true, label = { Text("Horário de lembrete (HH:MM, opcional)") })
+                OutlinedTextField(value = reminder, onValueChange = { reminder = it.take(5) }, singleLine = true, label = { Text("Horário preferido (HH:MM, opcional)") })
             }
         },
         confirmButton = { TextButton(onClick = { save(habit.copy(frequency = frequency, weeklyTarget = if (frequency == "Diário") 7 else target.toIntOrNull()?.coerceIn(1, 7) ?: 3, reminderTime = reminder)) }) { Text("Salvar", color = Accent) } },
